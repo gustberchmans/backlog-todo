@@ -1,0 +1,5 @@
+{
+  "name": "backlog-todo",
+  "owner": { "name": "gustberchmans" },
+  "plugins": [{ "name": "backlog-todo", "source": "./" }]
+}
