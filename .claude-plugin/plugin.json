@@ -1,1 +1,1 @@
-{ "name": "backlog-todo", "version": "0.2.0", "description": "/todo pane listing the current project's to-dos: backlog.md (checkboxes or headings) or open GitHub issues", "license": "MIT", "types": "./types/index.d.ts" }
+{ "name": "backlog-todo", "version": "0.3.0", "description": "/todo pane listing the current project's to-dos: backlog.md (checkboxes or headings) or open GitHub issues", "license": "MIT", "types": "./types/index.d.ts" }

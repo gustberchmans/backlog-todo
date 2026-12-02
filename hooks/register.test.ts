@@ -46,3 +46,40 @@ test('issues group by priority label', async () => {
   expect(groups[0]).toEqual({ heading: 'P1', items: ['#1 Issue 1 [bug]'] })
   expect(groups[1]?.heading).toBe('No priority')
 })
+
+test('heading style: bullets under a heading are its sub-tasks', async () => {
+  const md = [
+    '# backlog.md',
+    '- not under a section',
+    '## M0 – Setup',
+    '- **M0-1 Repo** · S · P1 · done · deps: –',
+    '  AC: repo on GitHub.',
+    '- **M0-2 Pick name** · S · P1 · todo (postponed) · deps: –',
+    '## M1 – Core',
+    '- **M1-1 Engine** · M · P1 · doing',
+    '- **M1-2 Data** · S · ✅',
+    '- ~~M1-3 Dropped~~',
+    '### Polish',
+    '- **M1-4 Sounds** · M · deps: M1-1 — click, cash',
+    '- **M1-5 Icons** · done',
+    '### Tier 9 — DONE',
+    '- **M1-6 Old** · todo',
+    '## Later (out of scope for the MVP – parking list)',
+    '- Prestige loop',
+    '## Dark mode',
+  ].join('\n')
+  const b = parseMarkdown(md)
+  expect(b.done).toBe(5)
+  expect(b.open).toBe(4)
+  expect(b.groups).toEqual([
+    { heading: 'M0 – Setup', items: ['M0-2 Pick name'] },
+    { heading: 'M1 – Core', items: ['M1-1 Engine'] },
+    { heading: 'M1 – Core / Polish', items: ['M1-4 Sounds'] },
+    { heading: 'Ideas', items: ['Dark mode'] },
+  ])
+})
+
+test('heading style: plain bullets use text before the dash', async () => {
+  const b = parseMarkdown(['## M6 – Full', '- **M6-1 Ads in `rewards`** · M · deps: M5-7 — fallback', '- Music — later'].join('\n'))
+  expect(b.groups[0]?.items).toEqual(['M6-1 Ads in rewards', 'Music'])
+})

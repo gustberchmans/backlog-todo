@@ -17,7 +17,8 @@ const backlog = atom({ plugin: 'backlog-todo', key: 'backlog' } as const, EMPTY,
   shape: 'backlog-2',
 })
 
-const clean = (s: string) => s.replace(/[^\p{L}\p{N}\s—():#/.,-]/gu, '').trim()
+const clean = (s: string) =>
+  s.replace(/[^\p{L}\p{N}\p{Sc}\s—–():#/.,&+!?'%-]/gu, '').replace(/\s{2,}/g, ' ').trim()
 const isDone = (heading: string) => /\bDONE\b/.test(heading)
 // "Tier 1 — Basic — DONE (2026-01-01)" -> "Tier 1 — Basic"
 const stripDone = (heading: string) => heading.replace(/\s*—?\s*\bDONE\b.*$/, '').trim()
@@ -55,20 +56,56 @@ export const parseCheckboxes = (lines: string[]): Counts => {
   return { groups: ordered.map(g => ({ heading: g.heading, items: g.items })), done, open }
 }
 
+// A bullet task: "- **M1-4 Work screen UI** · L · P1 · done · deps: M1-2".
+// Done when a "·"/"|"-separated field is "done", it carries a done marker
+// (✅ ✔ ✓ or a DONE heading word), or the whole title is struck through.
+const bulletDone = (body: string) =>
+  body.split(/\s[·|]\s/).some(f => /^(done|completed?|finished)\b/i.test(f.trim())) ||
+  /[✅✔✓]/u.test(body) ||
+  isDone(body) ||
+  /^~~.+~~/.test(body.trim())
+
+// The bullet's title: its leading **bold** part, else the text before the
+// first "·", "|" or " — " separator.
+const bulletTitle = (body: string) => {
+  const bold = body.match(/^\s*\*\*(.+?)\*\*/)
+  const raw = bold ? bold[1]! : body.split(/\s[·|]\s|\s—\s/)[0]!
+  return clean(raw.replace(/~~/g, '').replace(/`/g, ''))
+}
+
+// Out-of-scope sections ("Later (out of scope…)", "Parking lot") are not tasks.
+const isParked = (heading: string) => /out of scope|parking|parked|icebox|won'?t do/i.test(heading)
+
+type Node = { title: string; bullets: string[] }
+
 // Heading style (no checkboxes): each ## is one item, or each of its ###
 // sub-headings is one item. A heading with "DONE" in it counts as done.
+// Top-level "- " bullets under a heading are that heading's sub-tasks.
 export const parseHeadings = (lines: string[]): Counts => {
-  const sections: { title: string; subs: string[] }[] = []
+  const sections: (Node & { subs: Node[] })[] = []
   for (const line of lines) {
-    if (/^##\s/.test(line)) sections.push({ title: clean(line.replace(/^##\s+/, '')), subs: [] })
-    else if (/^###\s/.test(line)) sections.at(-1)?.subs.push(clean(line.replace(/^###\s+/, '')))
+    if (/^##\s/.test(line)) sections.push({ title: clean(line.replace(/^##\s+/, '')), bullets: [], subs: [] })
+    else if (/^###\s/.test(line)) {
+      sections.at(-1)?.subs.push({ title: clean(line.replace(/^###\s+/, '')), bullets: [] })
+    } else if (/^[-*+]\s+\S/.test(line)) {
+      const s = sections.at(-1)
+      if (s) (s.subs.at(-1) ?? s).bullets.push(line.replace(/^[-*+]\s+/, ''))
+    }
   }
   const groups: TodoGroup[] = []
   const loose: string[] = []
   let done = 0
   let open = 0
+  // Counts one heading's bullets; returns its open titles.
+  const tally = (bullets: string[]) => {
+    const items = bullets.filter(b => !bulletDone(b)).map(bulletTitle).filter(Boolean)
+    done += bullets.length - items.length
+    open += items.length
+    return items
+  }
   for (const s of sections) {
-    if (s.subs.length === 0) {
+    if (isParked(s.title)) continue
+    if (s.subs.length === 0 && s.bullets.length === 0) {
       if (isDone(s.title)) done++
       else {
         open++
@@ -76,10 +113,25 @@ export const parseHeadings = (lines: string[]): Counts => {
       }
       continue
     }
-    const items = s.subs.filter(sub => !isDone(sub)).map(stripDone)
-    done += s.subs.length - items.length
-    open += items.length
+    // Bullets directly under the ## heading.
+    const direct = isDone(s.title) ? (done += s.bullets.length, []) : tally(s.bullets)
+    // ### sub-headings: one item each, or a group of their own bullets.
+    const plain: Node[] = []
+    const nested: TodoGroup[] = []
+    for (const sub of s.subs) {
+      if (sub.bullets.length === 0) plain.push(sub)
+      else if (isDone(sub.title) || isDone(s.title)) done += sub.bullets.length
+      else {
+        const items = tally(sub.bullets)
+        if (items.length > 0) nested.push({ heading: `${stripDone(s.title)} / ${stripDone(sub.title)}`, items })
+      }
+    }
+    const openPlain = plain.filter(p => !isDone(p.title)).map(p => stripDone(p.title))
+    done += plain.length - openPlain.length
+    open += openPlain.length
+    const items = [...direct, ...openPlain]
     if (items.length > 0) groups.push({ heading: stripDone(s.title), items })
+    groups.push(...nested)
   }
   if (loose.length > 0) groups.push({ heading: 'Ideas', items: loose })
 
